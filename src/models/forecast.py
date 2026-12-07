@@ -58,6 +58,26 @@ def make_forecaster(models: dict[str, Any], horizon_min: int = 20, target: str =
     )
 
 
+def predict_on_history(fc: MLForecast, name: str, series: pd.DataFrame, horizon_min: int = 20,
+                       target: str = "level", dropna: bool = True) -> pd.Series:
+    """Prévision à T = t + horizon pour chaque instant T de `series` (format to_series), avec un MLForecast appris.
+
+    Les variables sont recalculées sur `series` (fc.preprocess) : seules des valeurs connues à t sont utilisées.
+    Avec `dropna=False`, les instants dont un retard manque (moins de 24 h d'historique) sont gardés, comme en
+    service : LightGBM sait prévoir avec une valeur manquante. Retourne une série indexée par (unique_id, ds = T en
+    heure de Paris).
+    """
+    feats = fc.preprocess(series, static_features=["capacite"], dropna=dropna)
+    index = pd.MultiIndex.from_frame(feats[["unique_id", "ds"]])
+    pred = pd.Series(fc.models_[name].predict(feats[fc.ts.features_order_]), index=index)
+    if target == "delta":
+        # nombre prévu = nombre observé à t (= T - horizon) + variation prévue
+        level = series.set_index(["unique_id", "ds"])["y"]
+        t_index = pd.MultiIndex.from_arrays([feats["unique_id"], feats["ds"] - pd.Timedelta(minutes=horizon_min)])
+        pred = pred + level.reindex(t_index).to_numpy()
+    return pred
+
+
 class MLForecastModel:
     """Deux modèles mlforecast (vélos et bornettes) appris sur l'historique jusqu'à la fin de l'apprentissage.
 
@@ -85,17 +105,7 @@ class MLForecastModel:
             fc.fit(to_series(hist, value, self.capacity), static_features=["capacite"])
             self.forecasters_[value] = fc
             series = to_series(self.history, value, self.capacity)
-            feats = fc.preprocess(series, static_features=["capacite"])
-            x = feats[fc.ts.features_order_]
-            index = pd.MultiIndex.from_frame(feats[["unique_id", "ds"]])
-            pred = pd.Series(fc.models_[self.name].predict(x), index=index, name=value)
-            if self.target == "delta":
-                # nombre prévu = nombre observé à t (= T - horizon) + variation prévue
-                level = series.set_index(["unique_id", "ds"])["y"]
-                t_index = pd.MultiIndex.from_arrays([feats["unique_id"],
-                                                     feats["ds"] - pd.Timedelta(minutes=self.horizon_min)])
-                pred = pred + level.reindex(t_index).to_numpy()
-            preds.append(pred)
+            preds.append(predict_on_history(fc, self.name, series, self.horizon_min, self.target).rename(value))
         self._pred = pd.concat(preds, axis=1).clip(lower=0)
         return self
 

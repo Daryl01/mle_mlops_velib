@@ -16,6 +16,7 @@ et au moins une bornette libre pour le rendre, à *t + 20 min* ?
 | Phase 2 | EDA, choix de 15 stations, baselines, premier modèle mlforecast | fait |
 | Phase 3 | Suivi MLflow, pipeline DVC | fait |
 | Phase 4 | API FastAPI de prévision, intégration continue (GitHub Actions), Docker Compose | fait |
+| Phase 5 | Surveillance : journal des prévisions, comparaison avec la réalité, tableau de bord Grafana, alertes ; réentraînement automatique avec registre de modèles MLflow | en cours |
 
 ## Organisation du projet
 
@@ -71,7 +72,12 @@ Le dépôt suit le gabarit fourni par l'école (cookiecutter data science).
     │   │   ├── evaluate.py      <- métriques (erreur moyenne, rappel et précision sur l'indisponibilité)
     │   │   ├── forecast.py      <- modèle mlforecast (régression linéaire, LightGBM ; cible nombre ou variation)
     │   │   ├── train_model.py   <- entraînement et évaluation suivis par MLflow (lit params.yaml)
-    │   │   └── predict_model.py <- prévision en direct avec le modèle relu depuis MLflow
+    │   │   ├── predict_model.py <- prévision en direct avec le modèle relu depuis MLflow
+    │   │   └── retrain.py       <- réentraînement automatique, comparaison et promotion dans le registre MLflow
+    │   ├── monitoring
+    │   │   ├── forecast_log.py  <- journal des prévisions (toutes les 10 min)
+    │   │   ├── match.py         <- comparaison prévision / réalité, scores
+    │   │   └── metrics.py       <- indicateurs Prometheus (/metrics de l'API)
     │   ├── api
     │   │   └── main.py          <- API FastAPI (/health, /stations, /predict)
     │   └── visualization
@@ -143,7 +149,7 @@ Documentation interactive : http://127.0.0.1:8000/docs. Routes :
 
 | Route | Réponse |
 |---|---|
-| `GET /health` | modèle servi (nom, run MLflow), date du dernier relevé de la collecte, `ok` ou `donnees_perimees` |
+| `GET /health` | modèle servi (nom, run MLflow, version du registre), date du dernier relevé de la collecte, `ok` ou `donnees_perimees` |
 | `GET /stations` | les 15 stations servies |
 | `GET /predict/{station_id}` | prévision à 20 min pour une station : vélos et bornettes prévus, disponibilité, qualité de l'historique |
 | `GET /predict` | la même chose pour toutes les stations |
@@ -151,19 +157,21 @@ Documentation interactive : http://127.0.0.1:8000/docs. Routes :
 Paramètre `at` (facultatif, ISO 8601) : instant de la prévision, par défaut le dernier relevé de la collecte ; il permet
 de rejouer une prévision passée, par exemple `/predict/6512?at=2026-12-03T17:29:00Z`.
 
-Fonctionnement : le modèle servi est le run MLflow le plus récent nommé `lightgbm_variation` (partie `serving` de
-`params.yaml`). L'API lit les relevés de la collecte (`data/interim`, ou le dossier indiqué par `VELIB_DATA_DIR`),
+Fonctionnement : le modèle servi est la version du modèle enregistré `velib-t20` marquée `production` dans le
+registre MLflow (voir Réentraînement automatique) ; tant que rien n'est enregistré, c'est le run MLflow le plus récent
+nommé `lightgbm_variation` (partie `serving` de `params.yaml`). Le modèle en production est revérifié toutes les 5 min
+au plus : un changement de version est pris en compte sans redémarrer l'API. L'API lit les relevés de la collecte (`data/interim`, ou le dossier indiqué par `VELIB_DATA_DIR`),
 reconstitue l'état des stations sur une grille de 10 min et prévoit l'état 20 min plus tard. Il faut au moins 70 min
 de relevés sans trou de plus de 30 min (sinon réponse 503 avec l'explication) ; avec moins de 24 h 10,
 `history_complete` vaut `false` : le retard de 24 h manque et la prévision est moins sûre. Avec un historique complet,
 la prévision est identique à celle de l'évaluation (vérifié sur l'archive et dans les tests).
 
-## Docker Compose (collecte, API, MLflow)
+## Docker Compose
 
 Prérequis : Docker Desktop démarré, et un modèle entraîné sur le poste (`dvc repro` remplit `mlflow.db` et `mlruns/`).
 
 ```powershell
-docker compose up --build -d     # construit l'image et démarre les trois services
+docker compose up --build -d     # construit l'image et démarre tous les services
 docker compose ps                # état des services
 docker compose logs -f api       # journaux d'un service (Ctrl+C pour quitter l'affichage)
 docker compose down              # arrêt
@@ -173,11 +181,57 @@ docker compose down              # arrêt
 |---|---|---|
 | `collecte` | relevé du flux Vélib' toutes les 30 s, écrit dans `./data` | |
 | `api` | API de prévision | http://127.0.0.1:8000/docs |
+| `surveillance` | toutes les 10 min, enregistre la prévision des 15 stations dans `./data/predictions` | |
+| `reentrainement` | chaque jour à 03:30 (heure de Paris), réentraînement et promotion éventuelle | |
 | `mlflow` | interface MLflow (lecture seule) | http://127.0.0.1:5000 |
+| `prometheus` | lit chaque minute `/metrics` de l'API, évalue les règles d'alerte | http://127.0.0.1:9090 |
+| `grafana` | tableau de bord de surveillance (consultation sans compte) | http://127.0.0.1:3000 |
 
-Une seule image (`Dockerfile`, Python 3.10) sert aux trois services. Les données, la base MLflow et les modèles ne
-sont pas dans l'image : ils restent sur le poste et sont montés dans les conteneurs (l'API et MLflow en lecture
-seule). Pour démarrer seulement l'API et MLflow, sans collecte : `docker compose up -d api mlflow`.
+Une seule image (`Dockerfile`, Python 3.10) sert aux services du projet. Les données, la base MLflow et les modèles
+ne sont pas dans l'image : ils restent sur le poste et sont montés dans les conteneurs (seul `reentrainement` écrit
+dans la base MLflow ; l'API, la surveillance et l'interface MLflow la lisent). Pour démarrer seulement l'API et MLflow, sans collecte : `docker compose up -d api mlflow`.
+
+## Surveillance : prévisions comparées à la réalité
+
+```powershell
+python -m src.monitoring.forecast_log --once     # enregistre une prévision (le service Docker le fait toutes les 10 min)
+python -m src.monitoring.match                   # scores du modèle et de la persistance sur les prévisions vérifiables
+python -m src.monitoring.match --by station      # erreur moyenne par station (ou --by hour : par heure de Paris)
+```
+
+Toutes les 10 min, la prévision à 20 min des 15 stations est enregistrée (`data/predictions`, hors Git), que l'API
+soit interrogée ou non. 20 min plus tard, la collecte donne l'état réel : la prévision est notée si cet état date de
+5 min au plus, sinon elle reste non vérifiable. La persistance est notée sur les mêmes lignes, comme référence.
+
+Suivi en continu : l'API expose ces scores sur `/metrics` (format Prometheus), sur la dernière heure et les dernières
+24 h, avec l'âge des données et le modèle servi. Prometheus les relève chaque minute et garde leur historique ;
+Grafana les affiche (`monitoring/grafana/dashboards/velib.json`, chargé automatiquement). Règles d'alerte dans
+`monitoring/alertes.yml` : API injoignable, collecte arrêtée depuis plus de 30 min, plus de prévision enregistrée
+depuis 30 min, modèle nettement moins bon que la persistance sur 24 h (erreur plus de 20 % au-dessus, au moins 150
+prévisions vérifiées). Tous les ports ne sont ouverts que sur le poste (127.0.0.1).
+
+## Réentraînement automatique
+
+```powershell
+python -m src.models.retrain                      # un passage (le service Docker le fait chaque jour à 03:30)
+python -m src.models.retrain --set-production 1   # retour arrière : remet la version 1 en production
+```
+
+Un passage (`src/models/retrain.py`, réglages dans la partie `retrain` de `params.yaml`) :
+
+1. période de contrôle : les dernières 24 h de la collecte ; elle doit compter au moins 500 prévisions notables
+   (état frais à t et à T, au moins 70 min de relevés sans trou avant t), sinon le passage s'arrête sans décision ;
+2. candidat : même recette que le modèle servi (`lightgbm_variation`), appris sur l'archive et sur la collecte
+   antérieure à la période de contrôle (chaque période de collecte sans trou est une série à part, gardée si elle
+   dure au moins 24 h) ;
+3. comparaison sur la période de contrôle, dans les conditions du service : candidat, modèle en production,
+   persistance (la prévision du modèle en production y est identique à celle de l'API, vérifié sur la collecte) ;
+4. décision : promu si son erreur moyenne (vélos + bornettes) est inférieure ou égale à celle du modèle en production.
+
+Chaque passage qui va jusqu'à l'entraînement donne un run MLflow (expérience `velib-t20-reentrainement`) avec les
+scores des trois prévisions, la décision et sa raison. Un candidat promu devient une nouvelle version du modèle
+enregistré `velib-t20`, marquée `production` ; l'API et la surveillance la chargent d'elles-mêmes. Au premier passage,
+le modèle servi jusque-là est enregistré comme version 1. Toutes les versions restent dans le registre.
 
 ## Collecte des données
 

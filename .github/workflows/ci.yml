@@ -22,10 +22,10 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Python 3.10
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.10"
           cache: pip
@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 30
     needs: tests
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Construction de l'image
         run: docker build -t velib-mlops:ci .
       - name: Contrôle de l'image (le code de l'API et ses dépendances se chargent)

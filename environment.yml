@@ -28,3 +28,4 @@ dependencies:
       - dvc>=3.50,<4        # pipeline reproductible (dvc repro)
       - fastapi>=0.110      # API de prévision
       - uvicorn>=0.29
+      - prometheus-client>=0.20  # indicateurs de surveillance

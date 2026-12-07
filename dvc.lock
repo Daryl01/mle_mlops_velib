@@ -37,12 +37,12 @@ stages:
       size: 2862
     - path: src/models/forecast.py
       hash: md5
-      md5: 9b1a6568b8e71eb592be404e23886c98
-      size: 5550
+      md5: a70c8bb64c7e1516cb0f98d817f3918d
+      size: 6061
     - path: src/models/train_model.py
       hash: md5
-      md5: d276bd8585579400ce83feeab316ec86
-      size: 7663
+      md5: cb8f852742c6fbe88d64f08702ea07c6
+      size: 7659
     params:
       params.yaml:
         data:

@@ -44,13 +44,14 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def setup_mlflow(params: dict[str, Any], root: Path = ROOT) -> str:
+def setup_mlflow(params: dict[str, Any], root: Path = ROOT, experiment: str | None = None) -> str:
     """Base SQLite et dossier d'artefacts locaux ; crée l'expérience si besoin. Retourne son identifiant."""
     cfg = params["mlflow"]
+    experiment = experiment or cfg["experiment"]
     mlflow.set_tracking_uri("sqlite:///" + (root / cfg["tracking_uri"]).resolve().as_posix())
-    exp = mlflow.get_experiment_by_name(cfg["experiment"])
+    exp = mlflow.get_experiment_by_name(experiment)
     if exp is None:
-        exp_id = mlflow.create_experiment(cfg["experiment"], artifact_location=(root / cfg["artifacts"]).resolve().as_uri())
+        exp_id = mlflow.create_experiment(experiment, artifact_location=(root / cfg["artifacts"]).resolve().as_uri())
     else:
         exp_id = exp.experiment_id
     mlflow.set_experiment(experiment_id=exp_id)
@@ -81,6 +82,18 @@ def prepare(params: dict[str, Any], root: Path = ROOT) -> dict[str, Any]:
     return {"selection": selection, "history": history, "train": train, "test": test, "info": info}
 
 
+def make_estimator(spec: dict[str, Any]):
+    """Estimateur scikit-learn d'un modèle mlforecast de params.yaml."""
+    algo_params = spec.get("algo_params", {})
+    if spec["algo"] == "linear":
+        from sklearn.linear_model import LinearRegression
+        return LinearRegression(**algo_params)
+    if spec["algo"] == "lightgbm":
+        from lightgbm import LGBMRegressor
+        return LGBMRegressor(verbose=-1, **algo_params)
+    raise ValueError(f"algorithme inconnu : {spec['algo']}")
+
+
 def build_model(spec: dict[str, Any], history: pd.DataFrame, capacity: pd.Series, horizon_min: int):
     kind = spec["type"]
     if kind == "persistence":
@@ -88,16 +101,8 @@ def build_model(spec: dict[str, Any], history: pd.DataFrame, capacity: pd.Series
     if kind == "historical_mean":
         return HistoricalMeanBaseline(spec.get("keys", ["weekday", "hour"]))
     if kind == "mlforecast":
-        algo_params = spec.get("algo_params", {})
-        if spec["algo"] == "linear":
-            from sklearn.linear_model import LinearRegression
-            estimator = LinearRegression(**algo_params)
-        elif spec["algo"] == "lightgbm":
-            from lightgbm import LGBMRegressor
-            estimator = LGBMRegressor(verbose=-1, **algo_params)
-        else:
-            raise ValueError(f"algorithme inconnu : {spec['algo']}")
-        return MLForecastModel(history, capacity, estimator, spec["name"], horizon_min, spec.get("target", "level"))
+        return MLForecastModel(history, capacity, make_estimator(spec), spec["name"], horizon_min,
+                               spec.get("target", "level"))
     raise ValueError(f"type de modèle inconnu : {kind}")
 
 

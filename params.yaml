@@ -16,8 +16,16 @@ mlflow:
 threshold: 0.5              # station prévue disponible si le nombre prévu est d'au moins 0,5
 
 serving:                    # API de prévision (src/api/main.py)
-  model: lightgbm_variation # run MLflow servi : le plus récent de ce nom (VELIB_MODEL_NAME le remplace)
+  model: lightgbm_variation # avant tout réentraînement : run MLflow le plus récent de ce nom
   data_dir: data            # dossier de la collecte (VELIB_DATA_DIR le remplace)
+
+retrain:                    # réentraînement automatique (src/models/retrain.py)
+  experiment: velib-t20-reentrainement
+  registered_model: velib-t20   # modèle enregistré dans MLflow ; la version servie porte l'alias production
+  model: lightgbm_variation     # recette du candidat (partie models)
+  holdout_h: 24                 # période de contrôle : les dernières 24 h de la collecte
+  min_holdout_rows: 500         # en dessous, pas de décision (environ 6 h de collecte sans trou pour 15 stations)
+  daily_at: "03:30"             # heure de Paris du passage quotidien (service Docker reentrainement)
 
 models:
   - name: persistance

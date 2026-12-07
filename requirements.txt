@@ -13,6 +13,7 @@ pyyaml>=6            # lecture de params.yaml
 dvc>=3.50,<4         # pipeline reproductible (dvc.yaml)
 fastapi>=0.110       # API de prévision (src/api/main.py)
 uvicorn>=0.29        # serveur de l'API
+prometheus-client>=0.20  # indicateurs de surveillance (/metrics)
 
 # Tests (la CI installe aussi pytest et flake8 de son côté)
 pytest>=8

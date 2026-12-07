@@ -27,7 +27,8 @@ class RecentStates:
     """Relevés de la collecte pour une liste de stations, lus à la demande sur une période donnée."""
 
     def __init__(self, data_dir: str | Path, stations: Iterable[str]):
-        self.root = Path(data_dir) / "interim" / FEED
+        self.data_dir = Path(data_dir)
+        self.root = self.data_dir / "interim" / FEED
         self.stations = [str(s) for s in stations]
         self._cache: dict[Path, pd.DataFrame] = {}
 

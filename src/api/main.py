@@ -4,7 +4,7 @@ Lancement (depuis la racine du dépôt, environnement activé) :
 
     uvicorn src.api.main:app --port 8000
 
-Documentation interactive : http://127.0.0.1:8000/docs
+Documentation interactive : http://127.0.0.1:8000/docs ; indicateurs de surveillance : /metrics (lus par Prometheus)
 
 Réglages : partie `serving` de params.yaml ; la variable d'environnement VELIB_DATA_DIR (dossier de la collecte)
 et VELIB_MODEL_NAME (nom du run MLflow servi) les remplacent si elles sont définies.
@@ -12,50 +12,18 @@ et VELIB_MODEL_NAME (nom du run MLflow servi) les remplacent si elles sont défi
 
 from __future__ import annotations
 
-import os
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
+from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, generate_latest
 from pydantic import BaseModel, Field
 
-from src.data.recent import RecentStates
-from src.models.predict_model import HistoryError, ServedModel, history_window, load_from_mlflow, predict_at
+from src.models.predict_model import HistoryError, Service, build_service
+from src.monitoring.metrics import MonitoringCollector
 
-ROOT = Path(__file__).resolve().parents[2]
-
-
-@dataclass
-class Service:
-    """Ce dont l'API a besoin : le modèle, les stations servies et l'accès aux relevés de la collecte."""
-
-    model: ServedModel
-    stations: pd.DataFrame          # index station_id ; colonnes nom, groupe, capacite, lat, lon
-    recent: RecentStates
-    max_age_min: float = 30
-
-    def predict(self, at: pd.Timestamp | None) -> pd.DataFrame:
-        if at is None:
-            at = self.recent.latest_time()
-            if at is None:
-                raise HistoryError("la collecte est vide : lancer python -m src.data.make_dataset")
-        changes = self.recent.states(*history_window(at))
-        return predict_at(self.model, changes, self.stations["capacite"], at, self.max_age_min)
-
-
-def build_service(root: Path = ROOT) -> Service:
-    from src.models.train_model import load_params
-
-    params = load_params(root / "params.yaml")
-    serving = params.get("serving", {})
-    stations = pd.read_csv(root / params["data"]["stations"], dtype={"station_id": str}).set_index("station_id")
-    data_dir = Path(os.environ.get("VELIB_DATA_DIR") or root / serving.get("data_dir", "data"))
-    model = load_from_mlflow(params, root, os.environ.get("VELIB_MODEL_NAME") or serving.get("model"))
-    return Service(model=model, stations=stations, recent=RecentStates(data_dir, stations.index),
-                   max_age_min=float(params["data"].get("max_age_min", 30)))
+__all__ = ["Service", "build_service", "create_app", "app"]
 
 
 class Station(BaseModel):
@@ -89,6 +57,7 @@ class Health(BaseModel):
     status: str
     model_name: str
     model_run_id: str
+    model_version: str | None = Field(None, description="version du registre MLflow (alias production)")
     n_stations: int
     latest_data: datetime | None
     data_age_min: float | None
@@ -107,6 +76,8 @@ def create_app(service: Service | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.service = service or build_service()
+        app.state.registry = CollectorRegistry()
+        app.state.registry.register(MonitoringCollector(app.state.service))
         yield
 
     app = FastAPI(title="Vélib' : disponibilité à 20 min", version="0.1.0", lifespan=lifespan,
@@ -124,11 +95,16 @@ def create_app(service: Service | None = None) -> FastAPI:
     @app.get("/health", response_model=Health, summary="État du service")
     def health() -> Health:
         s = svc()
+        s.maybe_reload()
         latest = s.recent.latest_time()
         age = None if latest is None else round((pd.Timestamp.now(tz="UTC") - latest).total_seconds() / 60, 1)
         status = "ok" if age is not None and age <= s.max_age_min else "donnees_perimees"
         return Health(status=status, model_name=s.model.name, model_run_id=s.model.run_id,
-                      n_stations=len(s.stations), latest_data=latest, data_age_min=age)
+                      model_version=s.model.version, n_stations=len(s.stations), latest_data=latest, data_age_min=age)
+
+    @app.get("/metrics", summary="Indicateurs de surveillance (format Prometheus)", response_class=Response)
+    def metrics() -> Response:
+        return Response(generate_latest(app.state.registry), media_type=CONTENT_TYPE_LATEST)
 
     @app.get("/stations", response_model=list[Station], summary="Stations servies")
     def stations() -> list[Station]:

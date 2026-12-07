@@ -1,4 +1,5 @@
-# Image unique du projet : sert à la collecte, à l'API et à l'interface MLflow (voir docker-compose.yml).
+# Image unique du projet : collecte, API, surveillance, réentraînement et interface MLflow (docker-compose.yml).
+# git n'est pas installé dans l'image : GIT_PYTHON_REFRESH=quiet évite l'avertissement de MLflow.
 # Les données, la base MLflow et les modèles ne sont pas dans l'image : ils sont montés depuis le poste.
 FROM python:3.10-slim
 
@@ -6,7 +7,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     MLFLOW_DISABLE_AGENT_HINT=1 \
-    DVC_NO_ANALYTICS=1
+    DVC_NO_ANALYTICS=1 \
+    GIT_PYTHON_REFRESH=quiet
 
 # libgomp1 : nécessaire à LightGBM
 RUN apt-get update \

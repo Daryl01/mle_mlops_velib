@@ -1,0 +1,31 @@
+# Règles d'alerte (page Alerts de Prometheus, panneau "Alertes" de Grafana)
+groups:
+  - name: velib
+    rules:
+      - alert: ApiInjoignable
+        expr: up{job="velib-api"} == 0
+        for: 2m
+        annotations:
+          summary: "L'API ne répond plus à Prometheus"
+
+      - alert: CollecteArretee
+        expr: velib_data_age_minutes > 30
+        for: 5m
+        annotations:
+          summary: "Aucun relevé de la collecte depuis plus de 30 min : prévisions impossibles"
+
+      - alert: SurveillanceArretee
+        expr: velib_last_forecast_age_minutes > 30
+        for: 5m
+        annotations:
+          summary: "Aucune prévision enregistrée depuis plus de 30 min"
+
+      - alert: ModeleMoinsBonQueLaPersistance
+        # sur 24 h, avec assez de prévisions vérifiées, l'erreur du modèle dépasse de 20 % celle de la persistance
+        expr: >
+          (velib_mae{window="24h", forecast="model"}
+            > ignoring(forecast) 1.2 * velib_mae{window="24h", forecast="persistence"})
+          and on(window) velib_forecasts_checked{window="24h"} >= 150
+        for: 1h
+        annotations:
+          summary: "Le modèle fait nettement moins bien que la persistance sur 24 h : réentraînement à envisager"

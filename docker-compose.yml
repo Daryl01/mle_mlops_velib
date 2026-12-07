@@ -1,5 +1,6 @@
 # Lancement de la chaîne en une commande (depuis la racine du dépôt) :
-#   docker compose up --build -d     construit l'image et démarre collecte, API et interface MLflow
+#   docker compose up --build -d     construit l'image et démarre la chaîne (collecte, API, surveillance,
+#                                    réentraînement, MLflow, Prometheus, Grafana)
 #   docker compose ps                état des services
 #   docker compose logs -f api       journaux d'un service
 #   docker compose down              arrêt (les données restent dans ./data)
@@ -19,7 +20,7 @@ services:
   api:
     image: velib-mlops:latest
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./data:/app/data:ro
       - ./mlflow.db:/app/mlflow.db:ro
@@ -31,13 +32,71 @@ services:
       retries: 3
     restart: unless-stopped
 
+  surveillance:
+    # toutes les 10 min, enregistre la prévision des 15 stations dans ./data/predictions (src/monitoring)
+    image: velib-mlops:latest
+    command: ["python", "-m", "src.monitoring.forecast_log"]
+    volumes:
+      - ./data:/app/data
+      - ./mlflow.db:/app/mlflow.db:ro
+      - ./mlruns:/app/mlruns:ro
+    restart: unless-stopped
+
+  reentrainement:
+    # chaque jour à 03:30 (heure de Paris) : candidat, comparaison au modèle en production, promotion éventuelle
+    # (src/models/retrain.py) ; seul service qui écrit dans mlflow.db et mlruns
+    image: velib-mlops:latest
+    command: ["python", "-m", "src.models.retrain", "--daily"]
+    volumes:
+      - ./data:/app/data:ro
+      - ./mlflow.db:/app/mlflow.db
+      - ./mlruns:/app/mlruns
+    restart: unless-stopped
+
   mlflow:
     image: velib-mlops:latest
     command: ["mlflow", "ui", "--backend-store-uri", "sqlite:////app/mlflow.db", "--host", "0.0.0.0",
               "--port", "5000", "--allowed-hosts", "localhost:5000,127.0.0.1:5000"]
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     volumes:
       - ./mlflow.db:/app/mlflow.db:ro
       - ./mlruns:/app/mlruns:ro
     restart: unless-stopped
+
+  prometheus:
+    # lit chaque minute /metrics de l'API et évalue les règles d'alerte : http://127.0.0.1:9090
+    image: prom/prometheus:v3.5.0
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alertes.yml:/etc/prometheus/alertes.yml:ro
+      - prometheus_data:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    # tableau de bord de surveillance : http://127.0.0.1:3000 (consultation sans compte)
+    image: grafana/grafana:12.1.0
+    depends_on:
+      - prometheus
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/velib.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    restart: unless-stopped
+
+volumes:
+  prometheus_data:
+  grafana_data:
