@@ -26,3 +26,5 @@ dependencies:
       - mlflow>=2.15,<4     # suivi des expériences (notebook 3.0)
       - pyyaml>=6
       - dvc>=3.50,<4        # pipeline reproductible (dvc repro)
+      - fastapi>=0.110      # API de prévision
+      - uvicorn>=0.29

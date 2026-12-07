@@ -43,3 +43,20 @@ def test_run_logs_one_mlflow_run_per_model(tmp_path):
     assert len(runs) == 2
     assert (tmp_path / "mlruns").exists()
     assert set(runs["tags.n_stations"]) == {"2"}
+
+
+def test_served_model_is_reloaded_from_mlflow(tmp_path):
+    from src.models.predict_model import load_from_mlflow, predict_at
+
+    write_fake_project(tmp_path)
+    params = load_params(tmp_path / "params.yaml")
+    res = run(params, root=tmp_path)
+    served = load_from_mlflow(params, tmp_path, "lineaire_variation")
+    assert served.run_id == res.loc["lineaire_variation", "run_id"]
+    assert set(served.forecasters) == {"bikes", "docks"}
+    states = pd.DataFrame({"station_id": "1", "ts": pd.date_range("2025-09-05", periods=200, freq="10min", tz="UTC"),
+                           "bikes": 5, "docks": 15})
+    out = predict_at(served, states, pd.Series({"1": 20.0}), states.ts.max())
+    assert out.history_complete.all() and abs(out.predicted_bikes.iloc[0] - 5) < 1
+    with pytest.raises(LookupError):
+        load_from_mlflow(params, tmp_path, "inconnu")

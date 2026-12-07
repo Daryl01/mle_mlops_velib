@@ -1,0 +1,43 @@
+# Lancement de la chaîne en une commande (depuis la racine du dépôt) :
+#   docker compose up --build -d     construit l'image et démarre collecte, API et interface MLflow
+#   docker compose ps                état des services
+#   docker compose logs -f api       journaux d'un service
+#   docker compose down              arrêt (les données restent dans ./data)
+#
+# Prérequis sur le poste : un modèle entraîné (dvc repro, qui remplit mlflow.db et mlruns/).
+# Les données collectées sont écrites dans ./data, comme sans Docker.
+
+services:
+  collecte:
+    build: .
+    image: velib-mlops:latest
+    command: ["python", "-m", "src.data.make_dataset", "--interval-s", "30"]
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+
+  api:
+    image: velib-mlops:latest
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data:ro
+      - ./mlflow.db:/app/mlflow.db:ro
+      - ./mlruns:/app/mlruns:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  mlflow:
+    image: velib-mlops:latest
+    command: ["mlflow", "ui", "--backend-store-uri", "sqlite:////app/mlflow.db", "--host", "0.0.0.0",
+              "--port", "5000", "--allowed-hosts", "localhost:5000,127.0.0.1:5000"]
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./mlflow.db:/app/mlflow.db:ro
+      - ./mlruns:/app/mlruns:ro
+    restart: unless-stopped

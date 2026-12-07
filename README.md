@@ -12,8 +12,10 @@ et au moins une bornette libre pour le rendre, à *t + 20 min* ?
 | Lot | Contenu | Statut |
 |---|---|---|
 | Phase 00 | Audit et cadrage (`references/phase_00_audit.md`) | fait |
-| Lot 1 | Contrat de données, collecteur tolérant aux pannes, tests, notebooks de contrôle | en relecture |
-| Suite | Compose, EDA, baselines, mlforecast, MLflow, API, monitoring | à venir |
+| Lot 1 | Contrat de données, collecteur tolérant aux pannes, tests, notebooks de contrôle | fait |
+| Phase 2 | EDA, choix de 15 stations, baselines, premier modèle mlforecast | fait |
+| Phase 3 | Suivi MLflow, pipeline DVC | fait |
+| Phase 4 | API FastAPI de prévision, intégration continue (GitHub Actions), Docker Compose | fait |
 
 ## Organisation du projet
 
@@ -60,14 +62,18 @@ Le dépôt suit le gabarit fourni par l'école (cookiecutter data science).
     │   │   ├── collector.py     <- boucle de collecte idempotente
     │   │   ├── client.py        <- HTTP : timeout, retries bornés, backoff, 429
     │   │   ├── schemas.py       <- validation Pydantic et normalisation
-    │   │   └── storage.py       <- écritures atomiques, Parquet, état
+    │   │   ├── storage.py       <- écritures atomiques, Parquet, état
+    │   │   └── recent.py        <- lecture des relevés récents de la collecte pour l'API
     │   ├── features
     │   │   └── build_features.py  <- état à t et cible à t + 20 min (archive et collecte)
     │   ├── models
     │   │   ├── baselines.py     <- persistance et moyenne historique
     │   │   ├── evaluate.py      <- métriques (erreur moyenne, rappel et précision sur l'indisponibilité)
     │   │   ├── forecast.py      <- modèle mlforecast (régression linéaire, LightGBM ; cible nombre ou variation)
-    │   │   └── train_model.py   <- entraînement et évaluation suivis par MLflow (lit params.yaml)
+    │   │   ├── train_model.py   <- entraînement et évaluation suivis par MLflow (lit params.yaml)
+    │   │   └── predict_model.py <- prévision en direct avec le modèle relu depuis MLflow
+    │   ├── api
+    │   │   └── main.py          <- API FastAPI (/health, /stations, /predict)
     │   └── visualization
     └── tests
         ├── fixtures           <- extraits réels étiquetés et cas synthétiques
@@ -93,6 +99,10 @@ pytest -m live         # test réel contre l'API Vélib'
 flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics   # contrôle bloquant de la CI
 ```
 
+Intégration continue (`.github/workflows/ci.yml`) : à chaque push, sur toutes les branches, et à chaque PR vers
+`main`, GitHub installe `requirements.txt` sous Python 3.10 puis lance flake8 et pytest ; il vérifie ensuite que
+l'image Docker se construit. Le résultat s'affiche dans l'onglet **Actions** du dépôt et sur la PR.
+
 ## Pipeline reproductible (DVC)
 
 ```powershell
@@ -106,14 +116,12 @@ dvc status         # indique si une étape doit être relancée
 code relance automatiquement l'étape concernée. Chacun peut tout reconstruire sans recevoir de données : l'archive
 est retéléchargée depuis sa source.
 
-Stockage DVC : pour l'instant un dossier local propre à chaque poste, configuré hors Git (remplacer le chemin) :
+Stockage DVC : un dossier local propre à chaque poste, configuré hors Git (remplacer le chemin) :
 
 ```powershell
 dvc remote add --local -d stockage_local C:/chemin/vers/dvc_store
 dvc push
 ```
-
-Un stockage partagé par l'équipe (service en ligne) reste à décider ensemble.
 
 ## Entraînement suivi par MLflow
 
@@ -124,6 +132,52 @@ mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000   # interface sur 
 ```
 
 Tout reste en local (`mlflow.db` et `mlruns/`, hors Git). Nécessite l'archive du notebook 2.0 et `references/stations_mvp.csv`.
+
+## API de prévision (FastAPI)
+
+```powershell
+uvicorn src.api.main:app --port 8000
+```
+
+Documentation interactive : http://127.0.0.1:8000/docs. Routes :
+
+| Route | Réponse |
+|---|---|
+| `GET /health` | modèle servi (nom, run MLflow), date du dernier relevé de la collecte, `ok` ou `donnees_perimees` |
+| `GET /stations` | les 15 stations servies |
+| `GET /predict/{station_id}` | prévision à 20 min pour une station : vélos et bornettes prévus, disponibilité, qualité de l'historique |
+| `GET /predict` | la même chose pour toutes les stations |
+
+Paramètre `at` (facultatif, ISO 8601) : instant de la prévision, par défaut le dernier relevé de la collecte ; il permet
+de rejouer une prévision passée, par exemple `/predict/6512?at=2026-12-03T17:29:00Z`.
+
+Fonctionnement : le modèle servi est le run MLflow le plus récent nommé `lightgbm_variation` (partie `serving` de
+`params.yaml`). L'API lit les relevés de la collecte (`data/interim`, ou le dossier indiqué par `VELIB_DATA_DIR`),
+reconstitue l'état des stations sur une grille de 10 min et prévoit l'état 20 min plus tard. Il faut au moins 70 min
+de relevés sans trou de plus de 30 min (sinon réponse 503 avec l'explication) ; avec moins de 24 h 10,
+`history_complete` vaut `false` : le retard de 24 h manque et la prévision est moins sûre. Avec un historique complet,
+la prévision est identique à celle de l'évaluation (vérifié sur l'archive et dans les tests).
+
+## Docker Compose (collecte, API, MLflow)
+
+Prérequis : Docker Desktop démarré, et un modèle entraîné sur le poste (`dvc repro` remplit `mlflow.db` et `mlruns/`).
+
+```powershell
+docker compose up --build -d     # construit l'image et démarre les trois services
+docker compose ps                # état des services
+docker compose logs -f api       # journaux d'un service (Ctrl+C pour quitter l'affichage)
+docker compose down              # arrêt
+```
+
+| Service | Rôle | Adresse |
+|---|---|---|
+| `collecte` | relevé du flux Vélib' toutes les 30 s, écrit dans `./data` | |
+| `api` | API de prévision | http://127.0.0.1:8000/docs |
+| `mlflow` | interface MLflow (lecture seule) | http://127.0.0.1:5000 |
+
+Une seule image (`Dockerfile`, Python 3.10) sert aux trois services. Les données, la base MLflow et les modèles ne
+sont pas dans l'image : ils restent sur le poste et sont montés dans les conteneurs (l'API et MLflow en lecture
+seule). Pour démarrer seulement l'API et MLflow, sans collecte : `docker compose up -d api mlflow`.
 
 ## Collecte des données
 
@@ -152,6 +206,7 @@ Lancer `jupyter notebook` depuis la racine du dépôt, puis exécuter dans l'ord
 ## Données
 
 - Source : flux GBFS Vélib' Métropole, sans clé, Licence Ouverte (mention de la source obligatoire).
-- Aucune donnée n'est versionnée dans Git. Le versionnement des jeux figés (DVC) viendra plus tard.
+- Aucune donnée n'est versionnée dans Git. L'archive historique est décrite et vérifiée par DVC (`dvc.yaml`, `dvc.lock`) ;
+  les relevés de la collecte restent sur le poste qui collecte.
 
 <p><small>Organisation inspirée du <a target="_blank" href="https://drivendata.github.io/cookiecutter-data-science/">cookiecutter data science project template</a>.</small></p>

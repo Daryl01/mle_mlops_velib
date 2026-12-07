@@ -1,0 +1,60 @@
+# Intégration continue : à chaque push et à chaque PR vers main, installation des dépendances, contrôle du style
+# (flake8) et tests (pytest, sans réseau ni données). Reprend la CI du dépôt de l'école (Python 3.10).
+
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["main", "master"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install flake8 pytest
+          pip install -r requirements.txt
+
+      - name: Style (flake8)
+        run: |
+          # bloquant : erreurs de syntaxe et noms non définis
+          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+          # bloquant aussi : règles du fichier .flake8 (lignes de 127 caractères au plus)
+          flake8 . --count --statistics
+
+      - name: Tests (pytest)
+        run: pytest
+
+  image:
+    # l'image Docker doit toujours se construire (elle n'est publiée nulle part)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construction de l'image
+        run: docker build -t velib-mlops:ci .
+      - name: Contrôle de l'image (le code de l'API et ses dépendances se chargent)
+        run: docker run --rm velib-mlops:ci python -c "import src.api.main, lightgbm, mlforecast; print('image ok')"

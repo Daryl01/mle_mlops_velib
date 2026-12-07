@@ -15,6 +15,10 @@ mlflow:
 
 threshold: 0.5              # station prévue disponible si le nombre prévu est d'au moins 0,5
 
+serving:                    # API de prévision (src/api/main.py)
+  model: lightgbm_variation # run MLflow servi : le plus récent de ce nom (VELIB_MODEL_NAME le remplace)
+  data_dir: data            # dossier de la collecte (VELIB_DATA_DIR le remplace)
+
 models:
   - name: persistance
     type: persistence

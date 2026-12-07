@@ -1,0 +1,20 @@
+# Rien de lourd ni de privé dans l'image : données, base MLflow, caches, environnements, Git
+data/
+mlruns/
+mlartifacts/
+mlflow.db
+models/
+.dvc/cache/
+.dvc/tmp/
+.dvc/config.local
+.env
+.venv/
+venv/
+.git/
+.github/
+notebooks/
+reports/
+**/__pycache__/
+**/.ipynb_checkpoints/
+.pytest_cache/
+tests/
