@@ -1,0 +1,21 @@
+# Environnement Anaconda du projet.
+# Création, depuis la racine du dépôt : conda env create -f environment.yml
+# Activation : conda activate velib-mlops
+# Python 3.10 pour être identique à la CI GitHub Actions du dépôt.
+name: velib-mlops
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  - httpx>=0.27
+  - pydantic>=2.7
+  - pyarrow>=20  # 19.0.0 ne lit pas les fichiers Parquet récents
+  - truststore>=0.9
+  - tzdata
+  - pandas>=2.2
+  - matplotlib>=3.8
+  - jupyter
+  - ipykernel
+  - pytest>=8
+  - flake8
