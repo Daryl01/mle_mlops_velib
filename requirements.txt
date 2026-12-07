@@ -4,10 +4,16 @@ pydantic>=2.7,<3.0
 pyarrow>=20
 truststore>=0.9
 tzdata
+pandas>=2.2          # aussi utilisé par src/features et src/models
+scikit-learn>=1.5
+lightgbm>=4.0
+mlforecast>=1.0,<2   # premier modèle (src/models/forecast.py)
+mlflow>=2.15,<4      # suivi des expériences (src/models/train_model.py)
+pyyaml>=6            # lecture de params.yaml
+dvc>=3.50,<4         # pipeline reproductible (dvc.yaml)
 
 # Tests (la CI installe aussi pytest et flake8 de son côté)
 pytest>=8
 
 # Notebooks
-pandas>=2.2
 matplotlib>=3.8

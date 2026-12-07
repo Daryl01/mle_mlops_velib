@@ -1,0 +1,16 @@
+station_id,groupe,nom,capacite,part_vide,part_pleine,part_hors_service,changements_par_jour,couverture,lat,lon
+357491025,souvent vide,Place Centrale,22.0,0.24,0.0,0.0,13.5,0.999,48.78740167690531,2.2278830409049992
+54000624,souvent vide,Gambetta - Tourelles,20.0,0.24,0.0,0.0,31.3,0.999,48.875337902264,2.4059921130538
+6512,souvent vide,Porte de Ménilmontant,15.0,0.238,0.0,0.0,31.1,0.999,48.8691543609174,2.40932246879487
+27415411,souvent vide,Frères Flavien - Porte des Lilas,23.0,0.229,0.0,0.0,25.6,0.999,48.8780992764359,2.41104629853209
+49498164,souvent vide,Mairie du 8ème,28.0,0.225,0.014,0.0,30.4,0.999,48.877932,2.318264
+632086890,souvent pleine,Place de l'Eglise - Vitry-sur-Seine,28.0,0.0,0.261,0.0,36.0,0.995,48.791922819921815,2.395057752728462
+66491373,souvent pleine,Pierre Joseph Desault,19.0,0.002,0.244,0.0,41.3,1.0,48.82110230800372,2.378775402903557
+7402,souvent pleine,Roquette - Auguste Laurent,16.0,0.003,0.242,0.0,53.8,0.998,48.858001906023354,2.381797702650783
+17047102542,souvent pleine,Ménil - Argenteuil,20.0,0.008,0.235,0.0,44.9,0.997,48.925901818305,2.2741496502338
+27414945,souvent pleine,Montgallet - Charenton,16.0,0.007,0.221,0.0,49.5,0.995,48.842647778701,2.3861649278137
+66491397,très active,Gare de Lyon - Place Louis Armand,60.0,0.0,0.019,0.0,72.7,1.0,48.845515089794,2.3726498446286
+394404659,très active,Gare Saint-Lazare - Cour du Havre,45.0,0.0,0.014,0.0,72.1,1.0,48.875674400851,2.3265598341823
+39149651,très active,Richard Lenoir - Place de la Bastille,53.0,0.0,0.017,0.0,70.4,1.0,48.8538327,2.3697222
+100923502,très active,Crozatier - Faubourg Saint-Antoine,42.0,0.0,0.069,0.0,69.2,0.999,48.850440013405,2.378901366211
+210745258,très active,Jean-Pierre Timbaud - Vaucouleurs,47.0,0.0,0.0,0.0,69.0,1.0,48.867937,2.377885

@@ -1,0 +1,94 @@
+schema: '2.0'
+stages:
+  telecharger_archive:
+    cmd: python -m src.data.download_archive
+    deps:
+    - path: src/data/download_archive.py
+      hash: md5
+      md5: 1081bfc4fbc401aa33e5ccca7e193e10
+      size: 2270
+    outs:
+    - path: data/external/dispatch70/paris/2025/Sep.parquet
+      hash: md5
+      md5: d2db4f014bf39c13e7c9e8684de1a8a2
+      size: 17228087
+  entrainer_evaluer:
+    cmd: python -m src.models.train_model --metrics-out reports/metrics.json
+    deps:
+    - path: data/external/dispatch70/paris/2025/Sep.parquet
+      hash: md5
+      md5: d2db4f014bf39c13e7c9e8684de1a8a2
+      size: 17228087
+    - path: references/stations_mvp.csv
+      hash: md5
+      md5: e945468b1c9e2b7b8335154f9f094b78
+      size: 1790
+    - path: src/features/build_features.py
+      hash: md5
+      md5: d32b91a0cd73deb5f23c72163086b672
+      size: 6542
+    - path: src/models/baselines.py
+      hash: md5
+      md5: 7ebcf2216e45d030a6a8e054db7a90ff
+      size: 3276
+    - path: src/models/evaluate.py
+      hash: md5
+      md5: de5303a308d1615c53d57100ea6f60a3
+      size: 2862
+    - path: src/models/forecast.py
+      hash: md5
+      md5: 9b1a6568b8e71eb592be404e23886c98
+      size: 5550
+    - path: src/models/train_model.py
+      hash: md5
+      md5: d276bd8585579400ce83feeab316ec86
+      size: 7663
+    params:
+      params.yaml:
+        data:
+          archive: data/external/dispatch70/paris/2025/Sep.parquet
+          stations: references/stations_mvp.csv
+          freq: 10min
+          horizon_min: 20
+          max_age_min: 30
+          test_start: '2025-09-22'
+        models:
+        - name: persistance
+          type: persistence
+        - name: moyenne_historique
+          type: historical_mean
+          keys:
+          - weekday
+          - hour
+        - name: lineaire_niveau
+          type: mlforecast
+          algo: linear
+          target: level
+        - name: lightgbm_niveau
+          type: mlforecast
+          algo: lightgbm
+          target: level
+          algo_params:
+            n_estimators: 300
+            learning_rate: 0.05
+            num_leaves: 31
+            random_state: 0
+        - name: lineaire_variation
+          type: mlforecast
+          algo: linear
+          target: delta
+        - name: lightgbm_variation
+          type: mlforecast
+          algo: lightgbm
+          target: delta
+          algo_params:
+            n_estimators: 300
+            learning_rate: 0.05
+            num_leaves: 31
+            random_state: 0
+        threshold: 0.5
+    outs:
+    - path: reports/metrics.json
+      hash: md5
+      md5: d58aac4a9dccf3afc3bf000d1004ad81
+      size: 6387

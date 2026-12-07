@@ -1,0 +1,41 @@
+# Paramètres de l'entraînement suivi par MLflow (python -m src.models.train_model).
+# Les chemins sont relatifs à la racine du dépôt.
+data:
+  archive: data/external/dispatch70/paris/2025/Sep.parquet  # notebook 2.0 pour le téléchargement
+  stations: references/stations_mvp.csv                     # notebook 2.1
+  freq: 10min
+  horizon_min: 20
+  max_age_min: 30           # évaluation seulement si le dernier relevé de l'archive date de 30 min au plus
+  test_start: "2025-09-22"  # heure de Paris : apprentissage avant, test à partir de cette date
+
+mlflow:
+  tracking_uri: mlflow.db   # base SQLite locale, hors Git
+  artifacts: mlruns         # dossier local des artefacts (modèles), hors Git
+  experiment: velib-t20-archive-2025-09
+
+threshold: 0.5              # station prévue disponible si le nombre prévu est d'au moins 0,5
+
+models:
+  - name: persistance
+    type: persistence
+  - name: moyenne_historique
+    type: historical_mean
+    keys: [weekday, hour]
+  - name: lineaire_niveau
+    type: mlforecast
+    algo: linear
+    target: level
+  - name: lightgbm_niveau
+    type: mlforecast
+    algo: lightgbm
+    target: level
+    algo_params: {n_estimators: 300, learning_rate: 0.05, num_leaves: 31, random_state: 0}
+  - name: lineaire_variation
+    type: mlforecast
+    algo: linear
+    target: delta
+  - name: lightgbm_variation
+    type: mlforecast
+    algo: lightgbm
+    target: delta
+    algo_params: {n_estimators: 300, learning_rate: 0.05, num_leaves: 31, random_state: 0}

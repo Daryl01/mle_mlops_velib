@@ -1,0 +1,26 @@
+# Pipeline reproductible : dvc repro (ne relance que les étapes dont une entrée a changé)
+stages:
+  telecharger_archive:
+    cmd: python -m src.data.download_archive
+    deps:
+      - src/data/download_archive.py
+    outs:
+      - data/external/dispatch70/paris/2025/Sep.parquet
+
+  entrainer_evaluer:
+    cmd: python -m src.models.train_model --metrics-out reports/metrics.json
+    deps:
+      - data/external/dispatch70/paris/2025/Sep.parquet
+      - references/stations_mvp.csv
+      - src/features/build_features.py
+      - src/models/baselines.py
+      - src/models/evaluate.py
+      - src/models/forecast.py
+      - src/models/train_model.py
+    params:
+      - data
+      - threshold
+      - models
+    metrics:
+      - reports/metrics.json:
+          cache: false

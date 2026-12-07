@@ -1,0 +1,10 @@
+jeu,modele,n,mae_velos,mae_bornettes,velo_exactitude,velo_rappel_indispo,velo_precision_indispo,velo_exactitude_equilibree,bornette_exactitude,bornette_rappel_indispo,bornette_precision_indispo,bornette_exactitude_equilibree
+test archive,persistance,11040.0,1.2883,1.2743,0.9714,0.7936,0.8116,0.8895,0.9556,0.75,0.753,0.8629
+test archive,"moyenne historique (weekday, hour)",11040.0,4.284,4.9074,0.9084,0.241,0.3294,0.6011,0.9143,0.2429,0.5479,0.6116
+test archive,"moyenne historique (day_type, hour)",11040.0,4.494,5.1874,0.9215,0.1014,0.3694,0.5438,0.9168,0.2146,0.5972,0.6002
+"test archive, changements",persistance,806.0,1.66,1.66,0.6079,0.0,0.0,0.3834,0.3921,0.0,0.0,0.2826
+"test archive, changements","moyenne historique (weekday, hour)",806.0,3.054,3.427,0.7965,0.1796,0.5263,0.5687,0.6886,0.1093,0.4655,0.5269
+"test archive, changements","moyenne historique (day_type, hour)",806.0,3.1806,3.6663,0.7965,0.1138,0.5429,0.5444,0.6873,0.0364,0.3913,0.5057
+collecte 03/12/2026,persistance,2805.0,1.5462,1.5815,0.9533,0.8664,0.7333,0.9149,0.959,0.3548,0.375,0.6673
+collecte 03/12/2026,"moyenne historique (weekday, hour)",2805.0,4.0791,3.7046,0.9112,0.274,0.6838,0.6296,0.9526,0.0,0.0,0.4926
+collecte 03/12/2026,"moyenne historique (day_type, hour)",2805.0,4.94,4.557,0.8959,0.0,,0.5,0.9668,0.0,,0.5

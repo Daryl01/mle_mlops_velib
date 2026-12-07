@@ -94,3 +94,10 @@ venv/
 .pytest_cache/
 .ruff_cache/
 Thumbs.db
+
+# Suivi des expériences MLflow (local) et modèles entraînés : hors Git
+/mlruns/
+/mlartifacts/
+mlflow.db
+/models/*
+!/models/.gitkeep
